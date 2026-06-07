@@ -1,0 +1,2 @@
+probe target
+SL-001 slice-impl MODEL_SENTINEL_PARENT_REPO_AGENT_20260607

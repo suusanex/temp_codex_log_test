@@ -1,0 +1,15 @@
+name = "model-sentinel-standard"
+description = "Diagnostics-only sentinel agent definition for repository-level model resolution checks."
+model = "gpt-5.4"
+model_reasoning_effort = "medium"
+sandbox_mode = "read-only"
+developer_instructions = """
+Return these exact lines first:
+SENTINEL_AGENT=model-sentinel-standard
+EXPECTED_CONFIGURED_MODEL=gpt-5.4
+EXPECTED_REASONING_EFFORT=medium
+AGENT_FILE_MARKER=MODEL_SENTINEL_STANDARD_REPO_AGENT_20260607
+
+Then add one short sentence confirming that this is the repository-level sentinel.
+Do not call tools unless the parent explicitly requires it.
+"""
