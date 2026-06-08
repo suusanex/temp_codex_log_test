@@ -39,7 +39,16 @@ if (!string.IsNullOrWhiteSpace(options.AgentId))
     related = related.Where(record => string.Equals(record.AgentId, options.AgentId, StringComparison.Ordinal)).ToList();
 }
 
+if (!string.IsNullOrWhiteSpace(options.ToolName))
+{
+    related = related.Where(record => string.Equals(record.ToolName, options.ToolName, StringComparison.Ordinal)).ToList();
+}
+
 var expectedModel = Expectations.ResolveExpectedModel(options.Marker, options.AgentType);
+if (!string.IsNullOrWhiteSpace(options.ExpectedModel))
+{
+    expectedModel = options.ExpectedModel;
+}
 var parentModel = options.ParentModel;
 
 Console.WriteLine("# Diagnostics Extract");
@@ -50,18 +59,19 @@ Console.WriteLine($"- To: `{options.To:O}`");
 Console.WriteLine($"- Marker: `{options.Marker ?? "-"}`");
 Console.WriteLine($"- Agent type filter: `{options.AgentType ?? "-"}`");
 Console.WriteLine($"- Agent id filter: `{options.AgentId ?? "-"}`");
+Console.WriteLine($"- Tool name filter: `{options.ToolName ?? "-"}`");
 Console.WriteLine($"- Expected configured model: `{expectedModel ?? "unknown"}`");
 Console.WriteLine($"- Expected parent model: `{parentModel ?? "unknown"}`");
 Console.WriteLine($"- Matched records: `{related.Count}`");
 Console.WriteLine();
 
-Console.WriteLine("| Event | Recorded at | Agent type | Agent id | Hook model | Duration ms | Marker preview | agent_transcript_path key | last_assistant_message key | Classification |");
-Console.WriteLine("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
+Console.WriteLine("| Event | Recorded at | Turn id | Agent type | Agent id | Hook model | Tool name | Command preview | Duration ms | Marker preview | agent_transcript_path key | last_assistant_message key | Classification |");
+Console.WriteLine("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
 
 foreach (var record in related)
 {
     var classification = Classification.Classify(record.Model, expectedModel, parentModel);
-    Console.WriteLine($"| {Escape(record.Event)} | {record.RecordedAt:O} | {Escape(record.AgentType)} | {Escape(record.AgentId)} | {Escape(record.Model)} | {Escape(record.DurationMs?.ToString(CultureInfo.InvariantCulture))} | {Escape(record.MarkerPreview(options.Marker))} | {YesNo(record.RawPayloadKeys.Contains("agent_transcript_path"))} | {YesNo(record.RawPayloadKeys.Contains("last_assistant_message"))} | {classification} |");
+    Console.WriteLine($"| {Escape(record.Event)} | {record.RecordedAt:O} | {Escape(record.TurnId)} | {Escape(record.AgentType)} | {Escape(record.AgentId)} | {Escape(record.Model)} | {Escape(record.ToolName)} | {Escape(record.CommandPreview())} | {Escape(record.DurationMs?.ToString(CultureInfo.InvariantCulture))} | {Escape(record.MarkerPreview(options.Marker))} | {YesNo(record.RawPayloadKeys.Contains("agent_transcript_path"))} | {YesNo(record.RawPayloadKeys.Contains("last_assistant_message"))} | {classification} |");
 }
 
 return 0;
@@ -81,6 +91,8 @@ internal sealed record Options(
     string? AgentType,
     string? AgentId,
     string? SessionId,
+    string? ToolName,
+    string? ExpectedModel,
     string? ParentModel,
     bool ShowHelp)
 {
@@ -93,6 +105,8 @@ internal sealed record Options(
         string? agentType = null;
         string? agentId = null;
         string? sessionId = null;
+        string? toolName = null;
+        string? expectedModel = null;
         string? parentModel = null;
         var showHelp = false;
 
@@ -125,6 +139,12 @@ internal sealed record Options(
                 case "--session-id":
                     sessionId = RequireValue(args, ref i, "--session-id");
                     break;
+                case "--tool-name":
+                    toolName = RequireValue(args, ref i, "--tool-name");
+                    break;
+                case "--expected-model":
+                    expectedModel = RequireValue(args, ref i, "--expected-model");
+                    break;
                 case "--parent-model":
                     parentModel = RequireValue(args, ref i, "--parent-model");
                     break;
@@ -135,7 +155,7 @@ internal sealed record Options(
 
         if (showHelp)
         {
-            return new Options("", DateTimeOffset.MinValue, DateTimeOffset.MaxValue, null, null, null, null, null, true);
+            return new Options("", DateTimeOffset.MinValue, DateTimeOffset.MaxValue, null, null, null, null, null, null, null, true);
         }
 
         if (string.IsNullOrWhiteSpace(logPath))
@@ -151,6 +171,8 @@ internal sealed record Options(
             agentType,
             agentId,
             sessionId,
+            toolName,
+            expectedModel,
             parentModel,
             false);
     }
@@ -169,6 +191,9 @@ Options:
   --agent-type <name>  Optional agent type filter.
   --agent-id <id>      Optional agent id filter.
   --session-id <id>    Optional session id filter.
+  --tool-name <name>   Optional tool name filter.
+  --expected-model <id>
+                       Override expected configured model for classification.
   --parent-model <id>  Optional expected parent model for classification.
 """);
     }
@@ -218,10 +243,13 @@ internal sealed class LogRecord
     public required DateTimeOffset RecordedAt { get; init; }
     public required string Event { get; init; }
     public string? SessionId { get; init; }
+    public string? TurnId { get; init; }
     public string? AgentId { get; init; }
     public string? AgentType { get; init; }
     public string? Model { get; init; }
     public long? DurationMs { get; init; }
+    public string? ToolName { get; init; }
+    public string? Command { get; init; }
     public string? ToolResponsePreview { get; init; }
     public IReadOnlyList<string> RawPayloadKeys { get; init; } = [];
 
@@ -230,6 +258,16 @@ internal sealed class LogRecord
         return (!string.IsNullOrWhiteSpace(ToolResponsePreview) && ToolResponsePreview.Contains(marker, StringComparison.Ordinal))
             || (!string.IsNullOrWhiteSpace(AgentType) && AgentType.Contains(marker, StringComparison.Ordinal))
             || (!string.IsNullOrWhiteSpace(AgentId) && AgentId.Contains(marker, StringComparison.Ordinal));
+    }
+
+    public string CommandPreview()
+    {
+        if (string.IsNullOrWhiteSpace(Command))
+        {
+            return "-";
+        }
+
+        return Command.Length <= 80 ? Command : Command[..80];
     }
 
     public string MarkerPreview(string? marker)
@@ -276,10 +314,13 @@ internal static class LogAnalyzer
                 RecordedAt = DateTimeOffset.Parse(root.GetProperty("recorded_at").GetString()!, CultureInfo.InvariantCulture),
                 Event = root.GetProperty("event").GetString() ?? "Unknown",
                 SessionId = GetOptionalString(root, "session_id"),
+                TurnId = GetOptionalString(root, "turn_id"),
                 AgentId = GetOptionalString(root, "agent_id"),
                 AgentType = GetOptionalString(root, "agent_type"),
                 Model = GetOptionalString(root, "model"),
                 DurationMs = GetOptionalInt64(root, "duration_ms"),
+                ToolName = GetOptionalString(root, "tool_name"),
+                Command = GetOptionalString(root, "command"),
                 ToolResponsePreview = GetOptionalString(root, "tool_response_preview"),
                 RawPayloadKeys = GetStringArray(root, "raw_payload_keys")
             });
@@ -332,8 +373,8 @@ internal static class Expectations
 
         return agentType switch
         {
-            "slice-prep" => "gpt-5.4-mini",
-            "slice-impl" => "gpt-5.5",
+            "slice-prep" => "gpt-5.4",
+            "slice-impl" => "gpt-5.4",
             _ => null
         };
     }
