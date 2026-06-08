@@ -2,3 +2,4 @@ probe target
 SL-001 slice-impl MODEL_SENTINEL_PARENT_REPO_AGENT_20260607
 SL-001 slice-impl updated-3layer-agent-verification 20260608
 parent-child-model-contrast slice-impl gpt-5.4 child under gpt-5.5 parent
+cli-subagent-model-override slice-impl gpt-5.4 child under gpt-5.5 cli parent
